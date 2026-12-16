@@ -44,17 +44,18 @@ public class SecurityConfig {
             )
 
             .authorizeHttpRequests(auth -> auth
-    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 
-    .requestMatchers(
-        "/api/auth/register",
-        "/api/auth/login"
-    ).permitAll()
+                .requestMatchers(
+                    "/api/auth/register",
+                    "/api/auth/login",
+                    "/api/health"
+                ).permitAll()
 
-    .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
-    .anyRequest().authenticated()
-)
+                .anyRequest().authenticated()
+            )
 
             .addFilterBefore(
                 jwtAuthenticationFilter,
