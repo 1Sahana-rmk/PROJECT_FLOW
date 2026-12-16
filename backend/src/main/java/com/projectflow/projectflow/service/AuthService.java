@@ -12,6 +12,7 @@ import com.projectflow.projectflow.repository.UserRepository;
 import com.projectflow.projectflow.repository.RevokedTokenRepository;
 
 import com.projectflow.projectflow.exception.DuplicateEmailException;
+import com.projectflow.projectflow.exception.InvalidCredentialsException;
 import com.projectflow.projectflow.security.JwtService;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -100,7 +101,7 @@ public class AuthService {
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new InvalidCredentialsException(
                                 "Invalid email or password"
                         )
                 );
@@ -109,7 +110,7 @@ public class AuthService {
                 request.getPassword(),
                 user.getPasswordHash())) {
 
-            throw new IllegalArgumentException(
+            throw new InvalidCredentialsException(
                     "Invalid email or password"
             );
         }
