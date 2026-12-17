@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "project": { "name": "Mobile App", "description": "Imported demo", "deadline": "2027-03-01", "status": "Active" },
+  "members": [
+    { "email": "ravi@test.com", "role": "Member" },
+    { "email": "nobody@test.com", "role": "Viewer" }
+  ],
+  "tasks": [
+    { "name": "Login screen", "priority": "High", "status": "Completed", "assignees": ["ravi@test.com"] },
+    { "name": "Settings screen", "priority": "Low", "status": "Pending", "assignees": ["nobody@test.com"] }
+  ]
+}
