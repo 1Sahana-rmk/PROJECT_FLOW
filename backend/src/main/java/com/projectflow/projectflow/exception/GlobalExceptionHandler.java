@@ -1,3 +1,4 @@
+
 package com.projectflow.projectflow.exception;
 
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,30 @@ public class GlobalExceptionHandler {
             DuplicateEmailException exception) {
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .body(exception.getMessage());
+    }
+
+    @ExceptionHandler(DuplicateProjectNameException.class)
+    public ResponseEntity<String> handleDuplicateProjectName(
+            DuplicateProjectNameException exception) {
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(exception.getMessage());
+    }
+
+    @ExceptionHandler(ProjectNotFoundException.class)
+    public ResponseEntity<String> handleProjectNotFound(
+            ProjectNotFoundException exception) {
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(exception.getMessage());
+    }
+
+    @ExceptionHandler(ProjectAccessDeniedException.class)
+    public ResponseEntity<String> handleProjectAccessDenied(
+            ProjectAccessDeniedException exception) {
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
                 .body(exception.getMessage());
     }
 
