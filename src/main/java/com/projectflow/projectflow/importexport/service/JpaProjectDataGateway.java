@@ -81,6 +81,7 @@ public class JpaProjectDataGateway implements ProjectDataGateway {
         List<TeamMember> found = team.findByProjectIdIn(projectIds);
         Map<Long, User> byId = usersById(found.stream().map(TeamMember::getUserId).toList());
         return found.stream()
+                .filter(m -> byId.containsKey(m.getUserId()))
                 .map(m -> new MemberRow(m.getProjectId(), row(byId.get(m.getUserId())), m.getRole()))
                 .toList();
     }
@@ -89,8 +90,9 @@ public class JpaProjectDataGateway implements ProjectDataGateway {
         if (taskIds.isEmpty()) return Map.of();
         List<TaskAssignee> found = assignees.findByTaskIdIn(taskIds);
         Map<Long, User> byId = usersById(found.stream().map(TaskAssignee::getUserId).toList());
-        return found.stream().collect(Collectors.groupingBy(TaskAssignee::getTaskId,
-                Collectors.mapping(a -> byId.get(a.getUserId()).getEmail(), Collectors.toList())));
+        return found.stream().filter(a -> byId.containsKey(a.getUserId()))
+                .collect(Collectors.groupingBy(TaskAssignee::getTaskId,
+                        Collectors.mapping(a -> byId.get(a.getUserId()).getEmail(), Collectors.toList())));
     }
 
     public List<ActivityRow> recentActivities(Collection<Long> projectIds, int limit) {
@@ -98,7 +100,8 @@ public class JpaProjectDataGateway implements ProjectDataGateway {
         var found = activities.findByProjectIdInOrderByCreatedAtDescIdDesc(projectIds, PageRequest.of(0, limit));
         Map<Long, User> byId = usersById(found.stream().map(ActivityLog::getUserId).toList());
         return found.stream()
-                .map(a -> new ActivityRow(a.getId(), a.getProjectId(), byId.get(a.getUserId()).getFullName(),
+                .map(a -> new ActivityRow(a.getId(), a.getProjectId(),
+                        byId.containsKey(a.getUserId()) ? byId.get(a.getUserId()).getFullName() : "Unknown user",
                         a.getAction(), a.getDescription(), a.getCreatedAt()))
                 .toList();
     }

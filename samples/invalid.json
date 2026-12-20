@@ -1,2 +1,2 @@
-{ "project": { "name": "", "deadline": "31-12-2027" },
+{ "schemaVersion": 1, "project": { "name": "", "deadline": "31-12-2027" },
   "tasks": [ { "name": "Bad task", "priority": "Urgent", "status": "Done" } ] }

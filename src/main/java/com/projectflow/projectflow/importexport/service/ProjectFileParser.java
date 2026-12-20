@@ -29,7 +29,8 @@ public class ProjectFileParser {
 
         List<String> errors = new ArrayList<>();
         JsonNode version = root.get("schemaVersion");
-        if (version != null && !(version.isInt() && version.intValue() == 1)) errors.add("schemaVersion must be 1");
+        if (version == null || version.isNull()) errors.add("schemaVersion is required (it must be 1)");
+        else if (!(version.isInt() && version.intValue() == 1)) errors.add("schemaVersion must be 1");
 
         ProjectFile.Project project = null;
         JsonNode p = root.get("project");

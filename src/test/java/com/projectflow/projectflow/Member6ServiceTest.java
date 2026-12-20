@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /** Logic tests with an in-memory fake, so they need no database and no Spring. */
 class Member6ServiceTest {
@@ -23,6 +24,9 @@ class Member6ServiceTest {
         final Map<Long, List<String>> assigned = new HashMap<>();
         final List<ActivityRow> log = new ArrayList<>();
         long next = 100;
+        boolean raceOnce;
+        boolean alwaysConflict;
+        boolean leakActivities;
 
         UserRow user(String email) {
             var u = new UserRow(next++, email, email.split("@")[0]);
@@ -41,12 +45,19 @@ class Member6ServiceTest {
         public List<MemberRow> membersOf(Collection<Long> ids) { return members.stream().filter(m -> ids.contains(m.projectId())).toList(); }
         public Map<Long, List<String>> assigneeEmails(Collection<Long> ids) { return assigned; }
         public List<ActivityRow> recentActivities(Collection<Long> ids, int limit) {
-            return log.stream().filter(a -> ids.contains(a.projectId())).limit(limit).toList();
+            return log.stream().filter(a -> leakActivities || ids.contains(a.projectId())).limit(limit).toList();
         }
         public boolean ownerHasProjectNamed(Long o, String n) {
             return projects.values().stream().anyMatch(p -> p.ownerId().equals(o) && p.name().equalsIgnoreCase(n));
         }
         public Long createProject(String n, String d, LocalDate dl, String s, Long o) {
+            if (alwaysConflict) throw new DataIntegrityViolationException("duplicate project name");
+            if (raceOnce) {   // another import wins the race with the same name, then ours is rejected by the database
+                raceOnce = false;
+                long rival = next++;
+                projects.put(rival, new ProjectRow(rival, n, d, dl, s, o, LocalDateTime.now()));
+                throw new DataIntegrityViolationException("duplicate project name");
+            }
             long id = next++;
             projects.put(id, new ProjectRow(id, n, d, dl, s, o, LocalDateTime.now()));
             return id;
@@ -69,7 +80,7 @@ class Member6ServiceTest {
     DashboardService dashboard;
 
     static final String FILE = """
-        {"project":{"name":"Demo","deadline":"2027-01-01"},
+        {"schemaVersion":1,"project":{"name":"Demo","deadline":"2027-01-01"},
          "members":[{"email":"RAVI@test.com","role":"Owner"},{"email":"ghost@test.com"},{"email":"ravi@test.com"}],
          "tasks":[{"name":"A","status":"Completed","assignees":["ravi@test.com","ravi@test.com","meena@test.com"]},
                   {"name":"B","assignees":["ghost@test.com","asha@test.com"]},
@@ -81,7 +92,7 @@ class Member6ServiceTest {
         data.user("asha@test.com");
         data.user("ravi@test.com");
         data.user("meena@test.com");
-        importer = new ImportService(data);
+        importer = new ImportService(new ImportWorker(data));
         exporter = new ExportService(data);
         dashboard = new DashboardService(data);
     }
@@ -112,6 +123,8 @@ class Member6ServiceTest {
         assertEquals(1, d.tasks().inProgress());
         assertEquals(1, d.tasks().completed());
         assertEquals(2, d.team().totalMembers());
+        assertEquals(1, d.team().byRole().get("Owner"));
+        assertEquals(1, d.team().byRole().get("Member"));
         assertEquals(33, d.recentProjects().get(0).progress());
         assertEquals("PROJECT_IMPORTED", d.recentActivities().get(0).action());
     }
@@ -182,6 +195,60 @@ class Member6ServiceTest {
         assertEquals(413, assertThrows(DataException.class,
                 () -> importer.importProject("asha@test.com", new byte[Rules.MAX_FILE_BYTES + 1])).status());
         assertTrue(data.projects.isEmpty());
+        assertTrue(data.tasks.isEmpty());
+    }
+
+    @Test
+    void roleCountsAlwaysAddUpToTotalMembers() {
+        var asha = data.findUserByEmail("asha@test.com").get();
+        var ravi = data.findUserByEmail("ravi@test.com").get();
+        Long p1 = data.createProject("One", null, null, "Active", asha.id());
+        Long p2 = data.createProject("Two", null, null, "Active", asha.id());
+        data.addMember(p1, asha.id(), "Owner");
+        data.addMember(p2, asha.id(), "Member");          // same person, two projects, two roles
+        data.addMember(p1, ravi.id(), "Member");
+        data.addMember(p2, ravi.id(), "Project Lead");    // ravi: Member here, Project Lead there
+        var team = dashboard.dashboardFor("asha@test.com").team();
+        assertEquals(2, team.totalMembers());
+        assertEquals(team.totalMembers(), team.byRole().values().stream().mapToLong(Long::longValue).sum());
+        assertEquals(1, team.byRole().get("Owner"));
+        assertEquals(1, team.byRole().get("Project Lead"));
+        assertNull(team.byRole().get("Member"));
+    }
+
+    @Test
+    void activityOfAnUnknownProjectIsSkippedNotACrash() {
+        importer.importProject("asha@test.com", bytes(FILE));
+        data.logActivity(data.findUserByEmail("ravi@test.com").get().id(), 999999L, "X", "project asha cannot see");
+        data.leakActivities = true;
+        var d = dashboard.dashboardFor("asha@test.com");
+        assertEquals(1, d.recentActivities().size());
+        assertEquals("PROJECT_IMPORTED", d.recentActivities().get(0).action());
+    }
+
+    @Test
+    void schemaVersionIsMandatory() {
+        String body = "{\"project\":{\"name\":\"X\"}}";
+        assertTrue(rejected(body).getMessage().contains("schemaVersion is required"));
+        assertTrue(rejected("{\"schemaVersion\":2,\"project\":{\"name\":\"X\"}}").getMessage().contains("schemaVersion must be 1"));
+        assertTrue(rejected("{\"schemaVersion\":\"1\",\"project\":{\"name\":\"X\"}}").getMessage().contains("schemaVersion must be 1"));
+        assertTrue(data.projects.isEmpty());
+    }
+
+    @Test
+    void simultaneousImportWithSameNameIsRetriedNotLost() {
+        data.raceOnce = true;
+        var r = importer.importProject("asha@test.com", bytes(FILE));
+        assertEquals("Demo (imported)", r.projectName());
+        assertEquals(2, data.projects.size());           // the rival's project and ours, no duplicates
+        assertEquals(3, data.tasks.size());              // tasks were created once, by the successful attempt
+    }
+
+    @Test
+    void persistentConflictGivesClean409() {
+        data.alwaysConflict = true;
+        var e = assertThrows(DataException.class, () -> importer.importProject("asha@test.com", bytes(FILE)));
+        assertEquals(409, e.status());
         assertTrue(data.tasks.isEmpty());
     }
 }

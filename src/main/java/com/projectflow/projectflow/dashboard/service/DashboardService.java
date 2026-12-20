@@ -5,6 +5,7 @@ import com.projectflow.projectflow.dashboard.dto.DashboardResponse.*;
 import com.projectflow.projectflow.importexport.service.DataException;
 import com.projectflow.projectflow.importexport.service.ProjectDataGateway;
 import com.projectflow.projectflow.importexport.service.ProjectDataGateway.*;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -29,7 +30,8 @@ public class DashboardService {
 
         Map<Long, List<TaskRow>> tasksByProject = tasks.stream().collect(Collectors.groupingBy(TaskRow::projectId));
         var recent = projects.stream()
-                .sorted(Comparator.comparing(ProjectRow::createdAt).thenComparing(ProjectRow::id).reversed())
+                .sorted(Comparator.comparing(ProjectRow::createdAt, Comparator.nullsFirst(Comparator.<LocalDateTime>naturalOrder()))
+                        .thenComparing(ProjectRow::id).reversed())
                 .limit(RECENT_PROJECTS)
                 .map(p -> new RecentProject(p.id(), p.name(), p.status(),
                         p.deadline() == null ? null : p.deadline().toString(),
@@ -37,13 +39,16 @@ public class DashboardService {
                 .toList();
 
         var activities = data.recentActivities(byId.keySet(), RECENT_ACTIVITIES).stream()
+                .filter(a -> a.projectId() != null && byId.containsKey(a.projectId()))
+                .filter(a -> a.createdAt() != null)
                 .map(a -> new RecentActivity(a.id(), a.projectId(), byId.get(a.projectId()).name(),
                         a.userName(), a.action(), a.description(), a.createdAt().toString()))
                 .toList();
 
-        Map<String, Long> byRole = members.stream()
-                .collect(Collectors.groupingBy(MemberRow::role, TreeMap::new, Collectors.counting()));
-        long people = members.stream().map(m -> m.user().id()).distinct().count();
+        // One count per person everywhere: a person with several roles is counted once,
+        // under their highest role, so the role counts always add up to totalMembers.
+        Map<String, Long> byRole = teamByRole(members);
+        long people = byRole.values().stream().mapToLong(Long::longValue).sum();
 
         return new DashboardResponse(
                 new ProjectStats(projects.size(),
@@ -52,6 +57,23 @@ public class DashboardService {
                 new TaskStats(tasks.size(), count(tasks, "Pending"), count(tasks, "In Progress"), count(tasks, "Completed")),
                 new TeamStats(people, byRole),
                 recent, activities);
+    }
+
+    private static final List<String> ROLE_ORDER = List.of("Owner", "Project Lead", "Member", "Viewer");
+
+    static Map<String, Long> teamByRole(List<MemberRow> members) {
+        Map<Long, String> highest = new HashMap<>();
+        for (MemberRow m : members) {
+            if (m.user() == null || m.user().id() == null || m.role() == null) continue;
+            highest.merge(m.user().id(), m.role(), (a, b) -> rank(a) <= rank(b) ? a : b);
+        }
+        return highest.values().stream()
+                .collect(Collectors.groupingBy(r -> r, TreeMap::new, Collectors.counting()));
+    }
+
+    private static int rank(String role) {
+        int i = ROLE_ORDER.indexOf(role);
+        return i < 0 ? ROLE_ORDER.size() : i;
     }
 
     private static long count(List<TaskRow> tasks, String status) {
