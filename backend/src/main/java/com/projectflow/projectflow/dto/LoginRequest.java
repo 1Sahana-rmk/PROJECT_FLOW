@@ -1,8 +1,17 @@
 package com.projectflow.projectflow.dto;
 
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 public class LoginRequest {
 
+    @NotBlank(message = "Email is required")
+    @Email(message = "Please provide a valid email address")
+    @Size(max = 150, message = "Email cannot exceed 150 characters")
     private String email;
+
+    @NotBlank(message = "Password is required")
     private String password;
 
     public LoginRequest() {
