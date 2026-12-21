@@ -6,6 +6,8 @@ import com.projectflow.projectflow.dto.AuthResponse;
 import com.projectflow.projectflow.dto.UserProfileResponse;
 import com.projectflow.projectflow.service.AuthService;
 
+import jakarta.validation.Valid;
+
 import org.springframework.security.core.Authentication;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,7 +25,7 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<String> register(
-            @RequestBody RegisterRequest request) {
+            @Valid @RequestBody RegisterRequest request) {
 
         String message = authService.register(request);
 
@@ -32,7 +34,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
-            @RequestBody LoginRequest request) {
+            @Valid @RequestBody LoginRequest request) {
 
         String token = authService.login(request);
 
