@@ -2,8 +2,10 @@ package com.projectflow.projectflow.importexport.service;
 
 import com.projectflow.projectflow.importexport.dto.ImportResult;
 import com.projectflow.projectflow.importexport.dto.ProjectFile;
+import com.projectflow.projectflow.importexport.service.ProjectDataGateway.UserRow;
 import java.time.LocalDate;
 import java.util.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,18 +19,29 @@ public class ImportWorker {
     /** One import = one transaction: all or nothing. Retried by ImportService when two imports collide. */
     @Transactional
     public ImportResult importOnce(String currentEmail, byte[] content) {
+        // Every e-mail is looked up in the database at most once per import.
+        Map<String, Optional<UserRow>> lookups = new HashMap<>();
+
         var me = data.findUserByEmail(currentEmail)
                 .orElseThrow(() -> new DataException(401, "User not found"));
-        ProjectFile file = parser.parse(content);
-        List<String> warnings = new ArrayList<>();
+        lookups.put(key(me.email()), Optional.of(me));
+
+        var parsed = parser.parseWithWarnings(content);
+        ProjectFile file = parsed.file();
+        List<String> warnings = new ArrayList<>(parsed.warnings());
         Set<String> unmatched = new LinkedHashSet<>();
 
         String name = freeName(me.id(), file.project().name());
         if (!name.equals(file.project().name()))
             warnings.add("You already own a project with this name, so it was imported as '" + name + "'");
 
-        Long projectId = data.createProject(name, file.project().description(),
-                date(file.project().deadline()), file.project().status(), me.id());
+        Long projectId;
+        try {
+            projectId = data.createProject(name, file.project().description(),
+                    date(file.project().deadline()), file.project().status(), me.id());
+        } catch (DataIntegrityViolationException e) {
+            throw new ProjectInsertException(me.id(), name, e);
+        }
         data.addMember(projectId, me.id(), "Owner");
 
         // email (lower case) -> user id, for everyone who belongs to the new project
@@ -40,7 +53,7 @@ public class ImportWorker {
             String email = key(member.email());
             if (email.equals(key(me.email()))) continue;
             if (!seen.add(email)) { warnings.add("Duplicate member ignored: " + email); continue; }
-            var user = data.findUserByEmail(email);
+            var user = lookup(lookups, email);
             if (user.isEmpty()) { unmatched.add(email); continue; }
             String role = member.role();
             if (role.equals("Owner")) {
@@ -62,7 +75,7 @@ public class ImportWorker {
                 if (!assigned.add(email)) { warnings.add("Duplicate assignee ignored on '" + task.name() + "': " + email); continue; }
                 Long userId = memberIds.get(email);
                 if (userId == null) {
-                    if (data.findUserByEmail(email).isEmpty()) unmatched.add(email);
+                    if (lookup(lookups, email).isEmpty()) unmatched.add(email);
                     else warnings.add(email + " is not a project member, so was not assigned to '" + task.name() + "'");
                     continue;
                 }
@@ -73,6 +86,10 @@ public class ImportWorker {
         data.logActivity(me.id(), projectId, "PROJECT_IMPORTED", "Imported project '" + name + "' from JSON");
         return new ImportResult(projectId, name, file.tasks().size(), membersAdded, assignments,
                 List.copyOf(unmatched), warnings);
+    }
+
+    private Optional<UserRow> lookup(Map<String, Optional<UserRow>> cache, String email) {
+        return cache.computeIfAbsent(key(email), k -> data.findUserByEmail(k));
     }
 
     private String freeName(Long ownerId, String wanted) {

@@ -13,8 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class DashboardService {
+    private static final System.Logger LOG = System.getLogger(DashboardService.class.getName());
     private static final int RECENT_PROJECTS = 5;
     private static final int RECENT_ACTIVITIES = 10;
+    private static final List<String> PROJECT_STATUSES = List.of("Active", "Completed");
+    private static final List<String> TASK_STATUSES = List.of("Pending", "In Progress", "Completed");
+    private static final List<String> ROLE_ORDER = List.of("Owner", "Project Lead", "Member", "Viewer");
     private final ProjectDataGateway data;
 
     public DashboardService(ProjectDataGateway data) { this.data = data; }
@@ -50,25 +54,42 @@ public class DashboardService {
         Map<String, Long> byRole = teamByRole(members);
         long people = byRole.values().stream().mapToLong(Long::longValue).sum();
 
+        warnAboutUnrecognisedStatuses(projects, tasks);
+
         return new DashboardResponse(
                 new ProjectStats(projects.size(),
-                        projects.stream().filter(p -> "Active".equals(p.status())).count(),
-                        projects.stream().filter(p -> "Completed".equals(p.status())).count()),
+                        projects.stream().filter(p -> sameText(p.status(), "Active")).count(),
+                        projects.stream().filter(p -> sameText(p.status(), "Completed")).count()),
                 new TaskStats(tasks.size(), count(tasks, "Pending"), count(tasks, "In Progress"), count(tasks, "Completed")),
                 new TeamStats(people, byRole),
                 recent, activities);
     }
 
-    private static final List<String> ROLE_ORDER = List.of("Owner", "Project Lead", "Member", "Viewer");
+    /** Statuses that match none of the known values are counted in the totals only; say so in the log instead of hiding it. */
+    private static void warnAboutUnrecognisedStatuses(List<ProjectRow> projects, List<TaskRow> tasks) {
+        Set<String> unknown = new TreeSet<>();
+        projects.stream().map(ProjectRow::status).filter(s -> !matchesAny(s, PROJECT_STATUSES))
+                .forEach(s -> unknown.add("project:" + s));
+        tasks.stream().map(TaskRow::status).filter(s -> !matchesAny(s, TASK_STATUSES))
+                .forEach(s -> unknown.add("task:" + s));
+        if (!unknown.isEmpty())
+            LOG.log(System.Logger.Level.WARNING, "Dashboard: unrecognised status values (counted only in totals): {0}", unknown);
+    }
 
     static Map<String, Long> teamByRole(List<MemberRow> members) {
         Map<Long, String> highest = new HashMap<>();
         for (MemberRow m : members) {
             if (m.user() == null || m.user().id() == null || m.role() == null) continue;
-            highest.merge(m.user().id(), m.role(), (a, b) -> rank(a) <= rank(b) ? a : b);
+            String role = canonicalRole(m.role());
+            highest.merge(m.user().id(), role, (a, b) -> rank(a) <= rank(b) ? a : b);
         }
         return highest.values().stream()
                 .collect(Collectors.groupingBy(r -> r, TreeMap::new, Collectors.counting()));
+    }
+
+    private static String canonicalRole(String role) {
+        for (String known : ROLE_ORDER) if (sameText(role, known)) return known;
+        return role.trim();
     }
 
     private static int rank(String role) {
@@ -76,8 +97,21 @@ public class DashboardService {
         return i < 0 ? ROLE_ORDER.size() : i;
     }
 
+    /** Ignores letter case, surrounding spaces and the separators space, underscore and hyphen: "IN_PROGRESS" matches "In Progress". */
+    static boolean sameText(String actual, String expected) {
+        return normalise(actual).equals(normalise(expected));
+    }
+
+    private static boolean matchesAny(String actual, List<String> expected) {
+        return expected.stream().anyMatch(e -> sameText(actual, e));
+    }
+
+    private static String normalise(String s) {
+        return s == null ? "" : s.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s_-]+", " ");
+    }
+
     private static long count(List<TaskRow> tasks, String status) {
-        return tasks.stream().filter(t -> status.equals(t.status())).count();
+        return tasks.stream().filter(t -> sameText(t.status(), status)).count();
     }
 
     /** Completed / total, rounded to a whole percent; 0 when there are no tasks. */

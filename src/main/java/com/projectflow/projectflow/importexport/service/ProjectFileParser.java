@@ -16,7 +16,18 @@ public class ProjectFileParser {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
-    public ProjectFile parse(byte[] content) {
+    public record Parsed(ProjectFile file, List<String> warnings) {}
+
+    private static final Set<String> TOP_FIELDS = Set.of("schemaVersion", "project", "members", "tasks");
+    private static final Set<String> PROJECT_FIELDS = Set.of("name", "description", "deadline", "status");
+    private static final Set<String> MEMBER_FIELDS = Set.of("email", "role");
+    private static final Set<String> TASK_FIELDS = Set.of("name", "description", "priority", "status", "deadline", "assignees");
+    private static final int MAX_WARNINGS = 20;
+
+    public ProjectFile parse(byte[] content) { return parseWithWarnings(content).file(); }
+
+    /** Same validation as parse(); in addition lists fields that are not part of the format (they are ignored). */
+    public Parsed parseWithWarnings(byte[] content) {
         if (content == null || content.length == 0) throw new DataException(400, "The file is empty");
         if (content.length > Rules.MAX_FILE_BYTES) throw new DataException(413, "The file is larger than 2 MB");
         JsonNode root;
@@ -78,7 +89,30 @@ public class ProjectFileParser {
             if (errors.size() > 10) shown += "; and " + (errors.size() - 10) + " more";
             throw new DataException(400, "Import rejected: " + shown);
         }
-        return new ProjectFile(1, project, members, tasks);
+        List<String> warnings = new ArrayList<>();
+        unknownFields(root, TOP_FIELDS, "", warnings);
+        unknownFields(root.get("project"), PROJECT_FIELDS, "project", warnings);
+        int n = 0;
+        for (JsonNode m : elements(root.get("members"))) unknownFields(m, MEMBER_FIELDS, "members[" + n++ + "]", warnings);
+        n = 0;
+        for (JsonNode t : elements(root.get("tasks"))) unknownFields(t, TASK_FIELDS, "tasks[" + n++ + "]", warnings);
+        if (warnings.size() > MAX_WARNINGS) {
+            int extra = warnings.size() - MAX_WARNINGS;
+            warnings = new ArrayList<>(warnings.subList(0, MAX_WARNINGS));
+            warnings.add("and " + extra + " more unknown fields");
+        }
+        return new Parsed(new ProjectFile(1, project, members, tasks), warnings);
+    }
+
+    private static Iterable<JsonNode> elements(JsonNode v) { return v != null && v.isArray() ? v : List.of(); }
+
+    private static void unknownFields(JsonNode node, Set<String> known, String path, List<String> warnings) {
+        if (node == null || !node.isObject()) return;
+        node.fieldNames().forEachRemaining(field -> {
+            if (known.contains(field)) return;
+            String shown = field.length() > 40 ? field.substring(0, 40) + "..." : field;
+            warnings.add("Unknown field ignored: " + (path.isEmpty() ? "" : path + ".") + shown);
+        });
     }
 
     private static String text(JsonNode node, String field, String label, int max, List<String> errors) {

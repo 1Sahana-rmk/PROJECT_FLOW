@@ -30,6 +30,6 @@ the second was rejected with a duplicate key error; a different owner could reus
 - [ ] Ids are generated on insert (IDENTITY), so duplicate-name errors appear immediately.
 
 ## Status
-- Run and passing (author's PC, Java 17, Maven 3.9.9, Spring Boot 4.1.2, H2): mvn clean verify, BUILD SUCCESS, 15 tests (13 logic, 2 HTTP).
-- Run earlier on PostgreSQL 16: the unique index rejects simultaneous duplicate names.
-- NOT yet run: PostgreSQL through Spring/Hibernate, and the gateway against the other modules' real entities (waiting for the base project in develop).
+- Run and passing: 13 logic tests (Java 17), unique index behaviour on PostgreSQL 16.
+- Run on the author's PC before these fixes: the app started on H2 (Spring, JPA, security loaded). The 6 manual API checks: results to be confirmed by the author.
+- NOT yet run: full Maven build (`mvn clean verify`) and the HTTP tests (`Member6ApiTest`), PostgreSQL through Spring/Hibernate, and the gateway against the other modules' real entities. The last two are only possible once those modules are in `develop`.
