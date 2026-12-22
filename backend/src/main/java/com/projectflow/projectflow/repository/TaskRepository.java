@@ -1,3 +1,4 @@
+
 package com.projectflow.projectflow.repository;
 
 import com.projectflow.projectflow.entity.Task;
@@ -15,4 +16,11 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
     List<Task> findByProjectIdAndNameContainingIgnoreCase(
             Long projectId, String name);
+
+    // Count total tasks belonging to a project
+    long countByProjectId(Long projectId);
+
+    // Count completed tasks belonging to a project
+    long countByProjectIdAndStatus(
+            Long projectId, TaskStatus status);
 }
