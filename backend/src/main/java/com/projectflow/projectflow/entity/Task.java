@@ -1,3 +1,4 @@
+
 package com.projectflow.projectflow.entity;
 
 import jakarta.persistence.*;
@@ -30,19 +31,27 @@ public class Task {
 
     private LocalDate deadline;
 
+    // Relationship with Project
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
 
+    // User who created the task
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 
+    // Many-to-Many relationship between Tasks and Users
     @ManyToMany
     @JoinTable(
         name = "task_assignees",
         joinColumns = @JoinColumn(name = "task_id"),
-        inverseJoinColumns = @JoinColumn(name = "user_id")
+        inverseJoinColumns = @JoinColumn(name = "user_id"),
+        uniqueConstraints = {
+            @UniqueConstraint(
+                columnNames = {"task_id", "user_id"}
+            )
+        }
     )
     private Set<User> assignees = new HashSet<>();
 
@@ -51,19 +60,24 @@ public class Task {
 
     private LocalDateTime updatedAt;
 
+    // Default constructor
     public Task() {
     }
 
+    // Set timestamps before inserting a new task
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
     }
 
+    // Update timestamp before updating a task
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
     }
+
+    // Getters and Setters
 
     public Long getId() {
         return id;

@@ -1,3 +1,4 @@
+
 package com.projectflow.projectflow.service;
 
 import com.projectflow.projectflow.dto.TaskRequest;
@@ -8,6 +9,7 @@ import com.projectflow.projectflow.exception.TaskNotFoundException;
 import com.projectflow.projectflow.repository.ProjectRepository;
 import com.projectflow.projectflow.repository.TaskRepository;
 import com.projectflow.projectflow.repository.UserRepository;
+import com.projectflow.projectflow.repository.TeamMemberRepository;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -23,19 +25,22 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
+    private final TeamMemberRepository teamMemberRepository;
 
-    // Constructor injection for required repositories
+    // Constructor injection
     public TaskService(
             TaskRepository taskRepository,
             ProjectRepository projectRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            TeamMemberRepository teamMemberRepository) {
 
         this.taskRepository = taskRepository;
         this.projectRepository = projectRepository;
         this.userRepository = userRepository;
+        this.teamMemberRepository = teamMemberRepository;
     }
 
-    // Get the currently logged-in user
+    // Get currently logged-in user
     private User getCurrentUser() {
 
         Authentication authentication =
@@ -46,17 +51,24 @@ public class TaskService {
                         new IllegalStateException("User not found"));
     }
 
-    // Create a new task under a project
-    @Transactional
-    public TaskResponse createTask(Long projectId, TaskRequest request) {
+    // Verify project ownership
+    private Project verifyProjectOwnership(
+            Long projectId, User user) {
 
-        User user = getCurrentUser();
-
-        // Verify that the project belongs to the logged-in user
-        Project project = projectRepository
+        return projectRepository
                 .findByIdAndOwnerId(projectId, user.getId())
                 .orElseThrow(() ->
                         new ProjectNotFoundException("Project not found"));
+    }
+
+    // Create a new task
+    @Transactional
+    public TaskResponse createTask(
+            Long projectId, TaskRequest request) {
+
+        User user = getCurrentUser();
+
+        Project project = verifyProjectOwnership(projectId, user);
 
         Task task = new Task();
 
@@ -64,7 +76,6 @@ public class TaskService {
         task.setDescription(request.getDescription());
         task.setPriority(request.getPriority());
 
-        // Set PENDING as the default status when no status is provided
         task.setStatus(request.getStatus() != null
                 ? request.getStatus() : TaskStatus.PENDING);
 
@@ -75,16 +86,13 @@ public class TaskService {
         return convertToResponse(taskRepository.save(task));
     }
 
-    // Get all tasks belonging to a particular project
+    // Get all tasks belonging to a project
     @Transactional(readOnly = true)
     public List<TaskResponse> getTasksByProject(Long projectId) {
 
         User user = getCurrentUser();
 
-        // Check project ownership before retrieving tasks
-        projectRepository.findByIdAndOwnerId(projectId, user.getId())
-                .orElseThrow(() ->
-                        new ProjectNotFoundException("Project not found"));
+        verifyProjectOwnership(projectId, user);
 
         return taskRepository.findByProjectId(projectId)
                 .stream()
@@ -92,59 +100,49 @@ public class TaskService {
                 .collect(Collectors.toList());
     }
 
-    // Get a particular task using its ID
+    // Get task by ID
     @Transactional(readOnly = true)
     public TaskResponse getTaskById(Long taskId) {
 
         User user = getCurrentUser();
 
-        // Find the requested task
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() ->
                         new TaskNotFoundException("Task not found"));
 
-        // Verify that the task belongs to the user's project
-        projectRepository.findByIdAndOwnerId(
-                task.getProject().getId(), user.getId())
-                .orElseThrow(() ->
-                        new ProjectNotFoundException("Project not found"));
+        verifyProjectOwnership(
+                task.getProject().getId(), user);
 
         return convertToResponse(task);
     }
 
-    // Update an existing task
+    // Update task
     @Transactional
-    public TaskResponse updateTask(Long taskId, TaskRequest request) {
+    public TaskResponse updateTask(
+            Long taskId, TaskRequest request) {
 
         User user = getCurrentUser();
 
-        // Find the task or throw a 404 exception
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() ->
                         new TaskNotFoundException("Task not found"));
 
-        // Verify that the logged-in user owns the project
-        projectRepository.findByIdAndOwnerId(
-                task.getProject().getId(), user.getId())
-                .orElseThrow(() ->
-                        new ProjectNotFoundException("Project not found"));
+        verifyProjectOwnership(
+                task.getProject().getId(), user);
 
-        // Update task details
         task.setName(request.getName());
         task.setDescription(request.getDescription());
         task.setPriority(request.getPriority());
 
-        // Preserve the existing status if no new status is provided
         task.setStatus(request.getStatus() != null
                 ? request.getStatus() : task.getStatus());
 
         task.setDeadline(request.getDeadline());
 
-        // Save the updated task and return its response
         return convertToResponse(taskRepository.save(task));
     }
 
-    // Delete a task using its ID
+    // Delete task
     @Transactional
     public void deleteTask(Long taskId) {
 
@@ -154,31 +152,26 @@ public class TaskService {
                 .orElseThrow(() ->
                         new TaskNotFoundException("Task not found"));
 
-        // Verify project ownership before deletion
-        projectRepository.findByIdAndOwnerId(
-                task.getProject().getId(), user.getId())
-                .orElseThrow(() ->
-                        new ProjectNotFoundException("Project not found"));
+        verifyProjectOwnership(
+                task.getProject().getId(), user);
 
         taskRepository.delete(task);
     }
 
-    // Search tasks by keyword and filter them by status
+    // Search and filter tasks
     @Transactional(readOnly = true)
     public List<TaskResponse> searchAndFilterTasks(
-            Long projectId, String keyword, TaskStatus status) {
+            Long projectId,
+            String keyword,
+            TaskStatus status) {
 
         User user = getCurrentUser();
 
-        // Verify project ownership
-        projectRepository.findByIdAndOwnerId(projectId, user.getId())
-                .orElseThrow(() ->
-                        new ProjectNotFoundException("Project not found"));
+        verifyProjectOwnership(projectId, user);
 
         return taskRepository.findByProjectId(projectId)
                 .stream()
 
-                // Search by task name or description
                 .filter(task -> keyword == null || keyword.isBlank()
                         || task.getName().toLowerCase()
                         .contains(keyword.toLowerCase())
@@ -186,7 +179,6 @@ public class TaskService {
                         && task.getDescription().toLowerCase()
                         .contains(keyword.toLowerCase())))
 
-                // Filter tasks by status when provided
                 .filter(task -> status == null
                         || task.getStatus() == status)
 
@@ -194,7 +186,76 @@ public class TaskService {
                 .collect(Collectors.toList());
     }
 
-    // Convert Task entity into TaskResponse DTO
+    // Assign a user to a task
+    @Transactional
+    public TaskResponse assignUserToTask(
+            Long taskId, Long userId) {
+
+        User currentUser = getCurrentUser();
+
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() ->
+                        new TaskNotFoundException("Task not found"));
+
+        Project project = verifyProjectOwnership(
+                task.getProject().getId(), currentUser);
+
+        User assignee = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("User not found"));
+
+        // Allow project owner or registered project member
+        boolean isOwner = project.getOwner().getId().equals(userId);
+
+        boolean isMember =
+                teamMemberRepository.existsByProjectIdAndUserId(
+                        project.getId(), userId);
+
+        if (!isOwner && !isMember) {
+            throw new IllegalArgumentException(
+                    "User is not a member of this project");
+        }
+
+        // Prevent duplicate assignments
+        if (task.getAssignees().contains(assignee)) {
+            throw new IllegalArgumentException(
+                    "User is already assigned to this task");
+        }
+
+        task.getAssignees().add(assignee);
+
+        return convertToResponse(taskRepository.save(task));
+    }
+
+    // Remove an assigned user from a task
+    @Transactional
+    public TaskResponse removeUserFromTask(
+            Long taskId, Long userId) {
+
+        User currentUser = getCurrentUser();
+
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() ->
+                        new TaskNotFoundException("Task not found"));
+
+        verifyProjectOwnership(
+                task.getProject().getId(), currentUser);
+
+        User assignee = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("User not found"));
+
+        if (!task.getAssignees().contains(assignee)) {
+            throw new IllegalArgumentException(
+                    "User is not assigned to this task");
+        }
+
+        task.getAssignees().remove(assignee);
+
+        return convertToResponse(taskRepository.save(task));
+    }
+
+    // Convert Task entity into response DTO
     private TaskResponse convertToResponse(Task task) {
 
         TaskResponse response = new TaskResponse();
@@ -205,10 +266,10 @@ public class TaskService {
         response.setPriority(task.getPriority());
         response.setStatus(task.getStatus());
         response.setDeadline(task.getDeadline());
+
         response.setProjectId(task.getProject().getId());
         response.setCreatedBy(task.getCreatedBy().getName());
 
-        // Collect IDs of all users assigned to this task
         response.setAssigneeIds(
                 task.getAssignees().stream()
                         .map(User::getId)
