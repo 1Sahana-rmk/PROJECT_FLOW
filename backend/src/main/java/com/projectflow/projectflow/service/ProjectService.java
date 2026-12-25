@@ -5,8 +5,10 @@ import com.projectflow.projectflow.dto.ProjectRequest;
 import com.projectflow.projectflow.dto.ProjectResponse;
 import com.projectflow.projectflow.entity.Project;
 import com.projectflow.projectflow.entity.ProjectStatus;
+import com.projectflow.projectflow.entity.TaskStatus;
 import com.projectflow.projectflow.entity.User;
 import com.projectflow.projectflow.repository.ProjectRepository;
+import com.projectflow.projectflow.repository.TaskRepository;
 import com.projectflow.projectflow.repository.UserRepository;
 import com.projectflow.projectflow.exception.DuplicateProjectNameException;
 import com.projectflow.projectflow.exception.ProjectNotFoundException;
@@ -24,12 +26,16 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
+    private final TaskRepository taskRepository;
 
     public ProjectService(
             ProjectRepository projectRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            TaskRepository taskRepository) {
+
         this.projectRepository = projectRepository;
         this.userRepository = userRepository;
+        this.taskRepository = taskRepository;
     }
 
     // Get the logged-in user
@@ -188,6 +194,7 @@ public class ProjectService {
     }
 
     // Convert Project entity into ProjectResponse
+    // Calculate dynamic progress based on completed tasks
     private ProjectResponse convertToResponse(Project project) {
 
         ProjectResponse response = new ProjectResponse();
@@ -201,6 +208,22 @@ public class ProjectService {
         response.setOwnerName(project.getOwner().getName());
         response.setCreatedAt(project.getCreatedAt());
         response.setUpdatedAt(project.getUpdatedAt());
+
+        // Count total tasks in this project
+        long totalTasks =
+                taskRepository.countByProjectId(project.getId());
+
+        // Count completed tasks in this project
+        long completedTasks =
+                taskRepository.countByProjectIdAndStatus(
+                        project.getId(), TaskStatus.COMPLETED);
+
+        // Calculate project progress percentage
+        double progress = totalTasks == 0
+                ? 0.0
+                : (completedTasks * 100.0) / totalTasks;
+
+        response.setProgress(progress);
 
         return response;
     }
