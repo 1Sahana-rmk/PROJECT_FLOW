@@ -6,15 +6,19 @@ import com.projectflow.projectflow.dto.ProjectResponse;
 import com.projectflow.projectflow.entity.Project;
 import com.projectflow.projectflow.entity.ProjectStatus;
 import com.projectflow.projectflow.entity.User;
+import com.projectflow.projectflow.entity.TaskStatus;
 import com.projectflow.projectflow.exception.DuplicateProjectNameException;
 import com.projectflow.projectflow.exception.ProjectNotFoundException;
 import com.projectflow.projectflow.repository.ProjectRepository;
 import com.projectflow.projectflow.repository.UserRepository;
+import com.projectflow.projectflow.repository.TaskRepository;
 
-import org.junit.jupiter.api.BeforeEach;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+
+import org.springframework.test.util.ReflectionTestUtils;
 
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -28,6 +32,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,6 +45,9 @@ class ProjectServiceTest {
     private UserRepository userRepository;
 
     @Mock
+    private TaskRepository taskRepository;
+
+    @Mock
     private Authentication authentication;
 
     @Mock
@@ -50,19 +58,21 @@ class ProjectServiceTest {
 
     private final String email = "test@example.com";
 
-    @BeforeEach
-void setUp() {
-    lenient().when(authentication.getName()).thenReturn(email);
+    private void authenticateAsOwner() {
+        when(authentication.getName()).thenReturn(email);
 
-    SecurityContextHolder.getContext()
+        SecurityContextHolder.getContext()
             .setAuthentication(authentication);
 
-    lenient().when(userRepository.findByEmail(email))
+        when(userRepository.findByEmail(email))
             .thenReturn(Optional.of(owner));
 
-    lenient().when(owner.getId()).thenReturn(1L);
-    lenient().when(owner.getName()).thenReturn("Test User");
-}
+        when(owner.getId()).thenReturn(1L);
+     }
+
+    private void stubOwnerName() {
+        when(owner.getName()).thenReturn("Test User");
+    }
 
     @AfterEach
     void tearDown() {
@@ -71,6 +81,9 @@ void setUp() {
 
     @Test
     void createProjectSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
+
         ProjectRequest request = new ProjectRequest();
         request.setName("Test Project");
         request.setDescription("Testing project");
@@ -80,6 +93,12 @@ void setUp() {
 
         when(projectRepository.save(any(Project.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+                .thenReturn(0L);
+
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+                 .thenReturn(0L);
 
         ProjectResponse response =
                 projectService.createProject(request);
@@ -93,6 +112,8 @@ void setUp() {
 
     @Test
     void createProjectWithDuplicateName() {
+        authenticateAsOwner();
+
         ProjectRequest request = new ProjectRequest();
         request.setName("Existing Project");
 
@@ -109,6 +130,9 @@ void setUp() {
 
     @Test
     void getAllProjectsSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
+
         Project project = new Project();
         project.setName("Project One");
         project.setOwner(owner);
@@ -116,6 +140,12 @@ void setUp() {
 
         when(projectRepository.findAllByOwnerId(1L))
                 .thenReturn(List.of(project));
+
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+        .thenReturn(0L);
+
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+        .thenReturn(0L);
 
         List<ProjectResponse> response =
                 projectService.getAllProjects();
@@ -128,12 +158,21 @@ void setUp() {
 
     @Test
     void getProjectByIdSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
+
         Project project = new Project();
         project.setName("Project One");
         project.setOwner(owner);
 
         when(projectRepository.findByIdAndOwnerId(10L, 1L))
                 .thenReturn(Optional.of(project));
+        
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+        .thenReturn(0L);
+        
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+        .thenReturn(0L);
 
         ProjectResponse response =
                 projectService.getProjectById(10L);
@@ -144,6 +183,8 @@ void setUp() {
 
     @Test
     void getProjectByIdWhenNotFound() {
+        authenticateAsOwner();
+
         when(projectRepository.findByIdAndOwnerId(10L, 1L))
                 .thenReturn(Optional.empty());
 
@@ -155,6 +196,9 @@ void setUp() {
 
     @Test
     void updateProjectSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
+
         Project project = new Project();
         project.setName("Old Name");
         project.setOwner(owner);
@@ -170,6 +214,12 @@ void setUp() {
         when(projectRepository.existsByNameAndOwnerId(
                 "Updated Name", 1L)).thenReturn(false);
 
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+        .thenReturn(0L);
+        
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+        .thenReturn(0L);
+
         ProjectResponse response =
                 projectService.updateProject(10L, request);
 
@@ -180,6 +230,7 @@ void setUp() {
 
     @Test
     void updateProjectWithDuplicateName() {
+        authenticateAsOwner();
         Project project = new Project();
         project.setName("Old Name");
         project.setOwner(owner);
@@ -201,6 +252,7 @@ void setUp() {
 
     @Test
     void deleteProjectSuccessfully() {
+        authenticateAsOwner();
         Project project = new Project();
         project.setName("Delete Project");
         project.setOwner(owner);
@@ -215,6 +267,8 @@ void setUp() {
 
     @Test
     void searchProjectsSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
         Project project = new Project();
         project.setName("Java Project");
         project.setOwner(owner);
@@ -223,6 +277,12 @@ void setUp() {
                 .findByOwnerIdAndNameContainingIgnoreCase(
                         1L, "Java"))
                 .thenReturn(List.of(project));
+
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+                .thenReturn(0L);
+        
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+                .thenReturn(0L);
 
         List<ProjectResponse> response =
                 projectService.searchProjects(" Java ");
@@ -243,6 +303,8 @@ void setUp() {
 
     @Test
     void filterProjectsByStatusSuccessfully() {
+        authenticateAsOwner();
+        stubOwnerName();
         Project project = new Project();
         project.setName("Active Project");
         project.setOwner(owner);
@@ -251,6 +313,12 @@ void setUp() {
         when(projectRepository.findAllByOwnerIdAndStatus(
                 1L, ProjectStatus.IN_PROGRESS))
                 .thenReturn(List.of(project));
+
+        when(taskRepository.countByProjectId(nullable(Long.class)))
+                .thenReturn(0L);
+                
+        when(taskRepository.countByProjectIdAndStatus(nullable(Long.class), any()))
+                .thenReturn(0L);
 
         List<ProjectResponse> response =
                 projectService.filterProjectsByStatus(
@@ -270,4 +338,76 @@ void setUp() {
                 () -> projectService.filterProjectsByStatus(null)
         );
     }
+
+    @Test
+    void projectProgressIsZeroWhenThereAreNoTasks() {
+
+    authenticateAsOwner();
+
+    Project project = new Project();
+    ReflectionTestUtils.setField(project, "id", 10L);
+    project.setName("Test Project");
+    project.setOwner(owner);
+
+    when(projectRepository.findByIdAndOwnerId(10L, 1L))
+            .thenReturn(Optional.of(project));
+
+    when(taskRepository.countByProjectId(10L))
+            .thenReturn(0L);
+
+    when(taskRepository.countByProjectIdAndStatus(10L, TaskStatus.COMPLETED))
+            .thenReturn(0L);
+
+    ProjectResponse response = projectService.getProjectById(10L);
+
+    assertEquals(0.0, response.getProgress(), 0.001);
+}
+
+@Test
+void projectProgressIsFortyPercentWhenTwoOutOfFiveTasksAreCompleted() {
+
+    authenticateAsOwner();
+
+    Project project = new Project();
+    ReflectionTestUtils.setField(project, "id", 11L);
+    project.setName("Test Project");
+    project.setOwner(owner);
+
+    when(projectRepository.findByIdAndOwnerId(11L, 1L))
+            .thenReturn(Optional.of(project));
+
+    when(taskRepository.countByProjectId(11L))
+            .thenReturn(5L);
+
+    when(taskRepository.countByProjectIdAndStatus(11L, TaskStatus.COMPLETED))
+            .thenReturn(2L);
+
+    ProjectResponse response = projectService.getProjectById(11L);
+
+    assertEquals(40.0, response.getProgress(), 0.001);
+}
+
+@Test
+void projectProgressIsHundredPercentWhenAllTasksAreCompleted() {
+
+    authenticateAsOwner();
+
+    Project project = new Project();
+    ReflectionTestUtils.setField(project, "id", 12L);
+    project.setName("Test Project");
+    project.setOwner(owner);
+
+    when(projectRepository.findByIdAndOwnerId(12L, 1L))
+            .thenReturn(Optional.of(project));
+
+    when(taskRepository.countByProjectId(12L))
+            .thenReturn(5L);
+
+    when(taskRepository.countByProjectIdAndStatus(12L, TaskStatus.COMPLETED))
+            .thenReturn(5L);
+
+    ProjectResponse response = projectService.getProjectById(12L);
+
+    assertEquals(100.0, response.getProgress(), 0.001);
+}
 }
